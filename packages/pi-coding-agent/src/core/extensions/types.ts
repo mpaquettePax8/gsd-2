@@ -269,6 +269,18 @@ export interface ExtensionContext {
 	hasUI: boolean;
 	/** Current working directory */
 	cwd: string;
+	/**
+	 * Canonical "current project" root. Resolves to the git toplevel of `cwd`
+	 * when `cwd` is inside a git repository, otherwise to `cwd`. Extensions
+	 * that operate on per-project state (e.g. milestones, worktrees, project
+	 * metadata) should prefer `projectRoot` over `cwd`, since `cwd` may be a
+	 * subdirectory of the project.
+	 *
+	 * Resolved once per runner construction; for sessions where the project
+	 * may change at runtime (e.g. workspace mode with multiple repos), this
+	 * field is intended to be re-resolvable in a future revision.
+	 */
+	projectRoot: string;
 	/** Session manager (read-only) */
 	sessionManager: ReadonlySessionManager;
 	/** Model registry for API key resolution */
