@@ -20,6 +20,8 @@ import { deriveState } from "../state.js";
 import { formatOverridesSection, formatShortcut, loadActiveOverrides, loadFile, parseContinue, parseSummary } from "../files.js";
 import { toPosixPath } from "../../shared/mod.js";
 import { autoEnableCmuxPreferences } from "../commands-cmux.js";
+import { findWorkspaceRoot, loadWorkspace } from "../workspace.js";
+import { getActiveRepo, resolveActiveRepoPath } from "../workspace-state.js";
 
 const gsdHome = process.env.GSD_HOME || join(homedir(), ".gsd");
 
@@ -99,7 +101,18 @@ export async function buildBeforeAgentStartResult(
   event: { prompt: string; systemPrompt: string },
   ctx: ExtensionContext,
 ): Promise<{ systemPrompt: string; message?: { customType: string; content: string; display: false } } | undefined> {
-  if (!existsSync(join(process.cwd(), ".gsd"))) return undefined;
+  // Workspace mode: when the user runs gsd from a workspace root (no `.gsd`
+  // directly in cwd) we still want the model to know the workspace shape
+  // and which repo is active. Build the workspace block once up front and
+  // bypass the .gsd-existence early-return when we have one to inject.
+  const workspaceContext = buildWorkspaceContextBlock(ctx.cwd);
+
+  if (!existsSync(join(process.cwd(), ".gsd"))) {
+    if (workspaceContext) {
+      return { systemPrompt: `${event.systemPrompt}${workspaceContext}` };
+    }
+    return undefined;
+  }
 
   const stopContextTimer = debugTime("context-inject");
   const systemContent = loadPrompt("system", {
@@ -225,7 +238,7 @@ export async function buildBeforeAgentStartResult(
   // memoryBlock injected via the context message may itself be cached up to
   // that boundary; that's orthogonal and unchanged from prior behavior. The
   // load-bearing win here is preserving the system+tools cache hit. (#5019)
-  const fullSystem = `${event.systemPrompt}\n\n[SYSTEM CONTEXT — GSD]\n\n${systemContent}${preferenceBlock}${knowledgeBlock}${codebaseBlock}${newSkillsBlock}${worktreeBlock}${subagentModelBlock}`;
+  const fullSystem = `${event.systemPrompt}\n\n[SYSTEM CONTEXT — GSD]\n\n${systemContent}${preferenceBlock}${knowledgeBlock}${codebaseBlock}${newSkillsBlock}${worktreeBlock}${workspaceContext}${subagentModelBlock}`;
 
   stopContextTimer({
     systemPromptSize: fullSystem.length,
@@ -369,6 +382,61 @@ export function loadKnowledgeBlock(gsdHomeDir: string, cwd: string): { block: st
     block: `\n\n[KNOWLEDGE — Rules, patterns, and lessons learned]\n\n${parts.join("\n\n")}`,
     globalSizeKb,
   };
+}
+
+/**
+ * Build the workspace-mode system-prompt block.
+ *
+ * Returns "" when no `.gsd-workspace.json` marker is found above `cwd` —
+ * single-repo users see no change. When a workspace IS active, surface
+ * to the model:
+ *   - the workspace root and active-repo absolute path
+ *   - the full repo list with the active repo marked
+ *   - guidance for cross-repo file access vs. /gsd command scope
+ *
+ * Exported so it can be unit-tested without dragging in the rest of
+ * `buildBeforeAgentStartResult`'s filesystem dependencies.
+ */
+export function buildWorkspaceContextBlock(cwd: string): string {
+  const workspaceRoot = findWorkspaceRoot(cwd);
+  if (!workspaceRoot) return "";
+  const ws = loadWorkspace(workspaceRoot);
+  if (!ws) return "";
+
+  const stateActive = getActiveRepo(workspaceRoot);
+  const activeName = stateActive && ws.repos.some((r) => r.name === stateActive)
+    ? stateActive
+    : (ws.default_repo && ws.repos.some((r) => r.name === ws.default_repo) ? ws.default_repo : null);
+  const activePath = resolveActiveRepoPath(workspaceRoot);
+
+  const lines = [
+    "",
+    "",
+    "[WORKSPACE CONTEXT — Multi-repo workspace mode]",
+    `Workspace root: ${toPosixPath(workspaceRoot)}`,
+    activeName && activePath
+      ? `Active repo: ${activeName} (${toPosixPath(activePath)})`
+      : "Active repo: (none — set with /gsd repo use <name>)",
+    "",
+    "Repos in this workspace:",
+  ];
+  if (ws.repos.length === 0) {
+    lines.push("  (none — add with /gsd repo add <path>)");
+  } else {
+    for (const repo of ws.repos) {
+      const marker = repo.name === activeName ? "* " : "  ";
+      lines.push(`  ${marker}${repo.name} → ${repo.path}`);
+    }
+  }
+  lines.push(
+    "",
+    "Notes for tool use:",
+    "- File reads (Read/Grep/Glob) work across all repos via absolute paths.",
+    "- /gsd commands (status, milestones, worktrees, etc.) target the active repo only.",
+    "- For git operations in Bash tool calls, ensure the working directory is the active repo.",
+    "- Switch the active repo with /gsd repo use <name>.",
+  );
+  return lines.join("\n");
 }
 
 function buildWorktreeContextBlock(): string {
