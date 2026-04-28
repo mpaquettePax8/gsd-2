@@ -12,7 +12,19 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, re
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
+import { findWorkspaceRoot } from "./workspace.js";
+
 const gsdHome = process.env.GSD_HOME || join(homedir(), ".gsd");
+
+/**
+ * True when `gitRoot` is at or beneath a directory containing a workspace
+ * marker (`.gsd-workspace.json`). Used as the workspace-mode exception in
+ * `isInheritedRepo`: a repo registered in a workspace is intentional and
+ * must not be treated as inherited from a parent project.
+ */
+function isInsideGsdWorkspace(gitRoot: string): boolean {
+  return findWorkspaceRoot(gitRoot) !== null;
+}
 
 // ─── Repo Metadata ───────────────────────────────────────────────────────────
 
@@ -122,6 +134,13 @@ export function isInheritedRepo(basePath: string): boolean {
     const normalizedBase = canonicalizeExistingPath(basePath);
     const normalizedRoot = canonicalizeExistingPath(root);
     if (normalizedBase === normalizedRoot) return false; // basePath IS the root
+
+    // Workspace-mode exception: when a `.gsd-workspace.json` marker exists
+    // anywhere above the git root, this repo is a deliberate workspace
+    // member (a sibling repo registered in the workspace marker), not an
+    // accidentally-inherited child of an unrelated parent project. Calling
+    // `git init` here would create a redundant inner repo.
+    if (isInsideGsdWorkspace(normalizedRoot)) return false;
 
     // The git root is a proper ancestor. Check whether it already has .gsd
     // (i.e. the parent project was initialised with GSD).

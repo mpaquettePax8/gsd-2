@@ -6,6 +6,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **gsd**: workspace mode — opt-in `.gsd-workspace.json` marker lets a single
+  gsd session operate over multiple sibling git repos with one "active" repo
+  at a time. New `/gsd repo` subcommand surface (`init`, `list`, `use`, `add`,
+  `remove`) for managing the workspace and active repo. Active selection
+  persists at `~/.gsd/workspaces/<id>/state.json`. The system prompt includes
+  a `[WORKSPACE CONTEXT]` block listing repos and the active one. `/worktree`
+  and auto-mode now route through `projectRoot(ctx)` so they target the
+  active repo. Single-repo users see no behavioural change. See
+  `docs/user-docs/workspace-mode.md` for the full reference.
+
 ### Deprecated
 - **mcp-server**: 11 `gsd_*` alias tools (`gsd_save_decision`, `gsd_update_requirement`, `gsd_save_requirement`, `gsd_generate_milestone_id`, `gsd_task_plan`, `gsd_slice_replan`, `gsd_complete_slice`, `gsd_milestone_complete`, `gsd_milestone_validate`, `gsd_roadmap_reassess`, `gsd_complete_task`) are entering a deprecation window. Each invocation now emits a `deprecation.mcp_alias_used` JSONL record to stderr. Use the canonical names (`gsd_decision_save`, etc.). The aliases will be removed in a future release after telemetry confirms zero usage. (#5031)
 

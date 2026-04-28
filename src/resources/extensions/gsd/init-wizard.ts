@@ -18,6 +18,7 @@ import type { ProjectDetection, ProjectSignals } from "./detection.js";
 import { runSkillInstallStep } from "./skill-catalog.js";
 import { generateCodebaseMap, writeCodebaseMap } from "./codebase-generator.js";
 import { handlePrefsWizard, writePreferencesFile } from "./commands-prefs-wizard.js";
+import { discoverRepos, findWorkspaceRoot, WORKSPACE_MARKER_FILENAME } from "./workspace.js";
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -66,6 +67,14 @@ export async function showProjectInit(
 ): Promise<InitWizardResult> {
   const signals = detection.projectSignals;
   const prefs = { ...DEFAULT_PREFS };
+
+  // ── Step 0: Workspace-mode short-circuit (multi-repo) ──────────────────────
+  // If the user is inside a workspace (or sitting at a directory that *looks
+  // like* one — no .git, but multiple sibling git repos), don't offer git
+  // init: that would corrupt the workspace's intended layout. Instead, point
+  // them at /gsd repo init / /gsd repo use.
+  const workspaceShortCircuit = handleWorkspaceModeShortCircuit(ctx, basePath, signals.isGitRepo);
+  if (workspaceShortCircuit) return workspaceShortCircuit;
 
   // ── Step 1: Show what we detected ──────────────────────────────────────────
   const detectionSummary = buildDetectionSummary(signals);
@@ -636,6 +645,62 @@ function buildContextSeed(signals: ProjectSignals): string | null {
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────────
+
+/**
+ * Detect the workspace-mode case during /gsd init and short-circuit before
+ * the git-init prompt fires. Two situations matter:
+ *
+ *   1. A `.gsd-workspace.json` marker is already in scope. The active repo
+ *      (resolved by projectRoot(ctx)) is what /gsd init should target — if
+ *      we got here, that resolution returned a non-repo directory. Tell
+ *      the user to set the active repo via /gsd repo use.
+ *
+ *   2. basePath has no .git and multiple sibling directories that DO have
+ *      .git. This is the "ran gsd from a parent directory of several repos for the first time"
+ *      case — git init at the workspace root would be wrong; suggest
+ *      /gsd repo init instead.
+ *
+ * Returns null when neither case applies, in which case the wizard
+ * proceeds with the normal single-repo flow.
+ */
+export function handleWorkspaceModeShortCircuit(
+  ctx: ExtensionCommandContext,
+  basePath: string,
+  isGitRepo: boolean,
+): InitWizardResult | null {
+  const workspaceRoot = findWorkspaceRoot(basePath);
+  if (workspaceRoot) {
+    ctx.ui.notify(
+      [
+        `This directory is inside a GSD workspace (${join(workspaceRoot, WORKSPACE_MARKER_FILENAME)}).`,
+        `/gsd init operates on the workspace's active repo, but no active repo was resolvable.`,
+        `Run /gsd repo list to see available repos, then /gsd repo use <name> to pick one.`,
+      ].join("\n"),
+      "info",
+    );
+    return { completed: false, bootstrapped: false };
+  }
+
+  if (!isGitRepo) {
+    const candidates = discoverRepos(basePath);
+    if (candidates.length >= 2) {
+      ctx.ui.notify(
+        [
+          `Found ${candidates.length} sibling git repos here — this looks like a workspace root, not a single project.`,
+          ...candidates.slice(0, 5).map((r) => `  - ${r.name}`),
+          ...(candidates.length > 5 ? [`  ... and ${candidates.length - 5} more`] : []),
+          ``,
+          `Run /gsd repo init to register them as a multi-repo workspace,`,
+          `or cd into one of the repos and re-run /gsd init to set up that repo only.`,
+        ].join("\n"),
+        "info",
+      );
+      return { completed: false, bootstrapped: false };
+    }
+  }
+
+  return null;
+}
 
 function buildDetectionSummary(signals: ProjectSignals): string[] {
   const lines: string[] = [];
