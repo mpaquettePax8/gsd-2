@@ -41,6 +41,7 @@ import {
   getWorktreeOriginalCwd,
   setWorktreeOriginalCwd,
 } from "./worktree-session-state.js";
+import { projectRoot } from "./commands/context.js";
 
 export { getActiveWorktreeName, getWorktreeOriginalCwd } from "./worktree-session-state.js";
 
@@ -102,7 +103,10 @@ async function worktreeHandler(
   alias: string,
 ): Promise<void> {
   const trimmed = (typeof args === "string" ? args : "").trim();
-  const basePath = process.cwd();
+  // Source basePath from projectRoot(ctx) so the /worktree command operates on
+  // the workspace's active repo (Slice 3) instead of the literal cwd. In
+  // single-repo mode this is identical to the prior process.cwd() behaviour.
+  const basePath = projectRoot(ctx);
 
   if (trimmed === "") {
     ctx.ui.notify(
