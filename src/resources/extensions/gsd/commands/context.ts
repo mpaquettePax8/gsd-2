@@ -3,6 +3,8 @@ import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@g
 import { checkRemoteAutoSession, isAutoActive, isAutoPaused, stopAutoRemote } from "../auto.js";
 import { validateDirectory } from "../validate-directory.js";
 import { resolveProjectRoot } from "../worktree.js";
+import { findWorkspaceRoot } from "../workspace.js";
+import { resolveActiveRepoPath } from "../workspace-state.js";
 import { showNextAction } from "../../shared/tui.js";
 import { handleStatus } from "./handlers/core.js";
 
@@ -39,19 +41,39 @@ export class GSDNoProjectError extends Error {
  * work correctly when cwd and the active project diverge.
  */
 export function projectRoot(ctx?: ExtensionContext): string {
+  let cwd: string;
+  try {
+    cwd = ctx?.cwd ?? process.cwd();
+  } catch {
+    // cwd directory was deleted (e.g. worktree teardown) — fall back to HOME (#3598)
+    cwd = process.env.HOME ?? "/";
+  }
+
+  // Workspace mode: if a `.gsd-workspace.json` marker is found anywhere
+  // above cwd, the "current project" is the workspace's *active* repo,
+  // not the git repo containing cwd. This lets a single gsd session
+  // operate against any repo in the workspace without restarting.
+  const workspaceRoot = findWorkspaceRoot(cwd);
+  if (workspaceRoot) {
+    const activePath = resolveActiveRepoPath(workspaceRoot);
+    if (activePath) {
+      const result = validateDirectory(activePath);
+      if (result.severity === "blocked") {
+        throw new GSDNoProjectError(result.reason ?? "Active workspace repo is not a valid project directory.");
+      }
+      return activePath;
+    }
+    // Marker present but no active repo could be resolved — fall through
+    // to the single-repo path so the user still gets a useful error from
+    // validateDirectory rather than a silent misroute.
+  }
+
   let root: string;
   let pathToCheck: string;
   if (ctx && typeof ctx.projectRoot === "string" && ctx.projectRoot.length > 0) {
     root = ctx.projectRoot;
     pathToCheck = ctx.cwd && ctx.cwd !== root ? ctx.cwd : root;
   } else {
-    let cwd: string;
-    try {
-      cwd = ctx?.cwd ?? process.cwd();
-    } catch {
-      // cwd directory was deleted (e.g. worktree teardown) — fall back to HOME (#3598)
-      cwd = process.env.HOME ?? "/";
-    }
     root = resolveProjectRoot(cwd);
     pathToCheck = root !== cwd ? cwd : root;
   }

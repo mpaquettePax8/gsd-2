@@ -5,6 +5,7 @@ import { handleAutoCommand } from "./handlers/auto.js";
 import { handleCoreCommand } from "./handlers/core.js";
 import { handleOpsCommand } from "./handlers/ops.js";
 import { handleParallelCommand } from "./handlers/parallel.js";
+import { handleRepoCommand } from "./handlers/repo.js";
 import { handleWorkflowCommand } from "./handlers/workflow.js";
 
 export async function handleGSDCommand(
@@ -18,6 +19,7 @@ export async function handleGSDCommand(
     () => handleCoreCommand(trimmed, ctx, pi),
     () => handleAutoCommand(trimmed, ctx, pi),
     () => handleParallelCommand(trimmed, ctx, pi),
+    () => handleRepoCommand(trimmed, ctx, pi),
     () => handleWorkflowCommand(trimmed, ctx, pi),
     () => handleOpsCommand(trimmed, ctx, pi),
   ];
