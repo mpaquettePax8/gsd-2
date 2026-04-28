@@ -108,15 +108,16 @@ test("/gsd repo init reports when no repos are present", async () => {
 
 // ─── list ───────────────────────────────────────────────────────────────────────
 
-test("/gsd repo list marks the active repo with an asterisk", async () => {
+test("/gsd repo list marks the active repo with [*] and inactive with [ ]", async () => {
   await withWorkspace(async (ws) => {
     const { ctx, pi, messages } = makeFakeCtxAndPi(ws);
     await handleRepoCommand("repo init", ctx, pi);
     messages.length = 0;
     await handleRepoCommand("repo list", ctx, pi);
     const out = messages[0]!.content;
-    assert.match(out, /\* alpha/);
-    assert.match(out, /  beta/);
+    // Bracketed marker so the TUI's markdown renderer can't swallow it (#auto-bug).
+    assert.match(out, /\[\*\] alpha/);
+    assert.match(out, /\[ \] beta/);
   });
 });
 

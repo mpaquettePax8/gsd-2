@@ -23,10 +23,32 @@ import { installNotifyInterceptor } from "./notify-interceptor.js";
 import { initNotificationStore } from "../notification-store.js";
 import { initNotificationWidget } from "../notification-widget.js";
 import { extractSubagentAgentClasses } from "./subagent-input.js";
+import { projectRoot } from "../commands/context.js";
 
 // Skip the welcome screen on the very first session_start — cli.ts already
 // printed it before the TUI launched. Only re-print on /clear (subsequent sessions).
 let isFirstSession = true;
+
+/**
+ * Resolve the path that session_start/session_switch bootstraps should target.
+ *
+ * In workspace mode (a `.gsd-workspace.json` marker is in scope and an active
+ * repo can be resolved), this is the active repo's path — so notification
+ * stores and per-project MCP config land in the active repo's `.gsd/` and
+ * not the workspace root. In single-repo mode this matches the prior
+ * `process.cwd()` behaviour.
+ *
+ * Falls back to cwd if `projectRoot` rejects (e.g. cwd was deleted, or a
+ * workspace marker is in scope but no valid active repo can be resolved —
+ * we'd rather a bootstrap fail loudly against cwd than silently mis-target).
+ */
+function bootstrapBasePath(ctx: ExtensionContext): string {
+  try {
+    return projectRoot(ctx);
+  } catch {
+    return process.cwd();
+  }
+}
 
 async function deriveGsdState(basePath: string) {
   const { deriveState } = await import("../state.js");
@@ -67,7 +89,8 @@ export function registerHooks(
   ecosystemHandlers: GSDEcosystemBeforeAgentStartHandler[],
 ): void {
   pi.on("session_start", async (_event, ctx) => {
-    initNotificationStore(process.cwd());
+    const basePath = bootstrapBasePath(ctx);
+    initNotificationStore(basePath);
     installNotifyInterceptor(ctx);
     initNotificationWidget(ctx);
     if (!isAutoActive()) {
@@ -83,7 +106,7 @@ export function registerHooks(
     const { isInAutoWorktree } = await import("../auto-worktree.js");
     if (!isInAutoWorktree(process.cwd())) {
       const { prepareWorkflowMcpForProject } = await import("../workflow-mcp-auto-prep.js");
-      prepareWorkflowMcpForProject(ctx, process.cwd());
+      prepareWorkflowMcpForProject(ctx, basePath);
     }
 
     // Apply show_token_cost preference (#1515)
@@ -121,7 +144,8 @@ export function registerHooks(
   });
 
   pi.on("session_switch", async (_event, ctx) => {
-    initNotificationStore(process.cwd());
+    const basePath = bootstrapBasePath(ctx);
+    initNotificationStore(basePath);
     installNotifyInterceptor(ctx);
     resetWriteGateState();
     resetToolCallLoopGuard();
@@ -136,7 +160,7 @@ export function registerHooks(
     const { isInAutoWorktree } = await import("../auto-worktree.js");
     if (!isInAutoWorktree(process.cwd())) {
       const { prepareWorkflowMcpForProject } = await import("../workflow-mcp-auto-prep.js");
-      prepareWorkflowMcpForProject(ctx, process.cwd());
+      prepareWorkflowMcpForProject(ctx, basePath);
     }
     await loadToolApiKeysForSession();
     if (!isAutoActive()) {

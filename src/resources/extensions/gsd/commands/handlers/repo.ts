@@ -138,7 +138,10 @@ export async function handleRepoCommand(
       lines.push("(no repos yet — use /gsd repo add <path> to register one)");
     } else {
       for (const repo of workspace.repos) {
-        const marker = repo.name === activeName ? "* " : "  ";
+        // Use bracketed markers instead of "* " — the TUI renders messages
+        // through markdown, and a leading "* " becomes a bullet, swallowing
+        // the active-vs-inactive distinction.
+        const marker = repo.name === activeName ? "[*] " : "[ ] ";
         lines.push(`${marker}${repo.name}  →  ${repo.path}`);
       }
     }
